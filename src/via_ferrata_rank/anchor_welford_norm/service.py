@@ -71,8 +71,10 @@ class WelfordAccumulator:
             )
         # Clamp tiny negative floating-point noise near zero to 0.0
         variance = max(0.0, self._m2 / float(self._count))
+        variance_unbiased = max(0.0, self._m2 / float(self._count - 1)) if self._count > 1 else 0.0
         zero_var = variance <= self._zero_var_tol
         std = 0.0 if zero_var else math.sqrt(variance + self._eps)
+        std_unbiased = math.sqrt(variance_unbiased) if variance_unbiased > 0.0 else 0.0
         return FeatureDistribution(
             feature_name=self.feature_name,
             count=self._count,
@@ -81,6 +83,8 @@ class WelfordAccumulator:
             variance=variance,
             std=std,
             zero_variance=zero_var,
+            variance_unbiased=variance_unbiased,
+            std_unbiased=std_unbiased,
         )
 
     def standardize(self, value: float, dist: FeatureDistribution | None = None) -> float:

@@ -6,18 +6,19 @@
 
 ## 2. 模块划分与单向依赖图（DAG）
 
-系统内部划分为 8 个物理隔离的子包，由 `pipeline.py` 按严格有向无环拓扑编排：
+系统内部划分为 9 个物理隔离的子包，由 `pipeline.py` 按严格有向无环拓扑编排：
 
 1. `climber_ctx_prep`：解析攀登者 K1–K6 等级、缓冲扁带体重分档（`light_30_45` / `standard_40_120` / `heavy_120_140`），对候选岩道做结构校验、重复线路归一及能力差值提取。
-2. `anchor_welford_norm`：采用 Welford 单趟在线递推计算锚栓拉拔力（kN）、垂直暴露高度（m）、钢缆张力（kN）、仰角比例与踏梯间距的均值与方差，提供零方差保护与大常数偏移稳定性。
-3. `cliff_safety_ranker`：锁定单样本特征统计参数执行批不变打分，通过最大值平移 `LogSumExp` / `Softmax` 处理极端 Logits 并施加温度缩放，结合 `config_hash` 缓存当前编译后的打分权值。
-4. `rocktype_div_mix`：按岩质（`limestone`、`granite`、`sandstone`）执行 `Decimal` 最大余额法配额分配，并在滑动窗口内限制连续同岩质或同等级坡度集中呈现。
-5. `lightning_win_rerank`：基于 UTC 半开区间 `[start, end)` 判定午后雷暴避雷窗，精准拦截在场时间落入雷击高危半开窗内的岩道，并依据气象雷达遥测时效衰减重排。
-6. `ferrata_policy_vault`：基于 SQLite WAL `BEGIN IMMEDIATE` 乐观锁管理岩质配额与避雷窗规则版本，拒绝陈旧版本号覆盖提交，并在发布/回滚时广播 `config_hash` 触发下游缓存失效。
-7. `cliff_rank_log`：将每次终排结果、剔除明细及策略 `config_hash` 写入 SHA-256 哈希链审计台账，支持篡改检测与原子 JSON 导出。
-8. `ferrata_ndcg_eval`：离线评估排位质量（`NDCG@k`、`MRR`、`PR-AUC` 与列表内多样性 `ILD`），显式区分空相关集与全负样本分片并安全汇总有效分片均值。
+2. `anchor_welford_norm`：采用 Welford 单趟在线递推计算锚栓拉拔力（kN）、垂直暴露高度（m）、钢缆张力（kN）、仰角比例与踏梯间距的均值与方差，提供零方差保护与大常数偏移稳定性；`FeatureDistribution` 额外给出 Bessel 无偏方差 `variance_unbiased`。
+3. `canyon_gust_norm`（峡谷阵风增强，M2.5）：把 m/s / km/h / knots 上报统一到规范 m/s，按半开边界划分 W0–W5 风速档；以可合并的 `WindGustAccumulator`（并行 Welford + 峰值）支持任意分批到达的一致归约；按攀登次数与仰角确定性计算有硬顶的冷启容差，将风速严重度并入安全分并产出 `WIND_GUST_CLOSED` / `WIND_COLD_START_TOLERATED` 门限决策；生成 SHA-256 记录/整包证据凭据，提供万条观测 O(1) 状态单趟内核、`bench` 对拍与 `fuzz`/`fault-replay` 对抗回放。
+4. `cliff_safety_ranker`：锁定单样本特征统计参数执行批不变打分，通过最大值平移 `LogSumExp` / `Softmax` 处理极端 Logits 并施加温度缩放，结合 `config_hash` 缓存当前编译后的打分权值；接受阵风安全分加项与风闸门限/提示覆盖。
+5. `rocktype_div_mix`：按岩质（`limestone`、`granite`、`sandstone`）执行 `Decimal` 最大余额法配额分配，并在滑动窗口内限制连续同岩质或同等级坡度集中呈现。
+6. `lightning_win_rerank`：基于 UTC 半开区间 `[start, end)` 判定午后雷暴避雷窗，精准拦截在场时间落入雷击高危半开窗内的岩道，并依据气象雷达遥测时效衰减重排。
+7. `ferrata_policy_vault`：基于 SQLite WAL `BEGIN IMMEDIATE` 乐观锁管理岩质配额、阵风校准与避雷窗规则版本，拒绝陈旧版本号覆盖提交，并在发布/回滚时广播 `config_hash` 触发下游缓存失效。
+8. `cliff_rank_log`：将每次终排结果、剔除明细、阵风证据哈希及策略 `config_hash` 写入 SHA-256 哈希链审计台账，支持篡改检测与原子 JSON 导出。
+9. `ferrata_ndcg_eval`：离线评估排位质量（`NDCG@k`、`MRR`、`PR-AUC` 与列表内多样性 `ILD`），显式区分空相关集与全负样本分片并安全汇总有效分片均值。
 
-数据流顺序：`climber_ctx_prep -> anchor_welford_norm -> cliff_safety_ranker -> rocktype_div_mix -> lightning_win_rerank -> cliff_rank_log`，由 `ferrata_policy_vault` 向 `cliff_safety_ranker`、`lightning_win_rerank`、`cliff_rank_log` 广播 `config_hash` 失效事件，`ferrata_ndcg_eval` 消费离线基准分片完成评测。
+数据流顺序：`climber_ctx_prep -> anchor_welford_norm -> canyon_gust_norm -> cliff_safety_ranker -> rocktype_div_mix -> lightning_win_rerank -> cliff_rank_log`，由 `ferrata_policy_vault` 向 `cliff_safety_ranker`、`lightning_win_rerank`、`cliff_rank_log` 广播 `config_hash` 失效事件，`ferrata_ndcg_eval` 消费离线基准分片完成评测。阵风证据包的 `bundle_hash` 作为 metadata 进入哈希链台账，形成“决策凭据—台账链—原子导出文件”的可核对闭环。
 
 ## 3. 关键存储与容错策略
 
@@ -34,6 +35,6 @@
 
 ## 5. 接口与部署形态
 
-- **CLI 入口**：`python3 -m via_ferrata_rank.cli {demo,degraded,rank,policy,ledger,eval}`，所有命令输出结构化 JSON。
+- **CLI 入口**：`python3 -m via_ferrata_rank.cli {demo,run,degraded,rank,gust,bench,fuzz,fault-replay,policy,ledger,eval}`，所有命令输出结构化 JSON；`gust` 支持证据导出/验签，`fuzz`/`fault-replay` 在不变量失败时以退出码 1 结束，`bench` 输出提速比与 O(1) 内存凭据。
 - **HTTP 服务**：基于 Python 标准库 `http.server.ThreadingHTTPServer` 暴露 `GET /healthz`、`GET /routes`、`GET /api/policy/active`、`POST /api/rank/dispatch`、`POST /api/policy/publish`、`POST /api/policy/rollback`、`POST /api/ledger/export`、`POST /api/eval/run`。畸形 JSON 或非法参数统一返回 HTTP 400，陈旧版本冲突返回 HTTP 409。
 - **零外部依赖容器**：基于 `python:3.11-slim` 构建，无任何第三方包安装步骤，原生兼容 `linux/arm64` 与 `linux/amd64`。

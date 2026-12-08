@@ -52,6 +52,26 @@ $$\text{LSE}(u) = u_{\max} + \ln \sum_{j=1}^m \exp(u_j - u_{\max}), \quad p_i = 
 - `NDCG@k`：$\text{DCG@k} = \sum_{i=1}^{\min(k, |L|)} \frac{2^{\text{rel}_i} - 1}{\log_2(i + 1)}$。若理想相关集为空（`IDCG@k == 0`），该分片标记状态 `EMPTY_RELEVANT_SLICE`，不参与有效均值分母；若全为负样本或零相关，标记 `ALL_NEGATIVE_SLICE` 或 `EMPTY_RELEVANT_SLICE` 并单独计数。
 - `ILD`（Intra-List Diversity）：对终排前 $k$ 条岩道按 `(rock_type, grade_ordinal)` 计算成对 Jaccard/差异距离均值。
 
+### 2.6 峡谷阵风单位归一、风速档与冷启容差（`canyon_gust_norm`）
+- **单位归一（唯一规范单位 m/s）**：$v_{\text{m/s}} = v_{\text{km/h}} / 3.6 = v_{\text{kt}} \times 0.514444\ldots$，结果 `round(..., 6)` 消除表示噪声；接受 `m/s|ms|mps`、`km/h|kmh|kph`、`kt|knots|kn` 等别名与 `wind_speed_ms` 等显式字段。干净换算对（10 m/s = 36 km/h、15 = 54、20 = 72、25 = 90）必须落到同一规范浮点值。
+- **风速档（半开 `[lower, upper)`，边界就高）**：默认阈值边 $\{5,10,15,20,25\}$ m/s，对应 `W0 无风 [0,5)`、`W1 轻风 [5,10)`、`W2 强风 [10,15)`、`W3 疾风 [15,20)`、`W4 大风 [20,25)`、`W5 狂风 [25,∞)`。$v=10$ 属 W2、$v=15$ 属 W3。
+- **批次不变归约**：每个到达批由 `WindGustAccumulator` 单趟维护 $(n,\mu,M_2,\max,\min)$；批间用并行 Welford 合并
+  $\mu=\mu_1+\Delta\frac{n_2}{n_1+n_2}$，$M_2=M_{2,1}+M_{2,2}+\Delta^2\frac{n_1n_2}{n_1+n_2}$（$\Delta=\mu_2-\mu_1$），峰值取 `max`。任意分批/混单位/乱序到达的峰值、档位、安全分加项与排序必须一致（统计量允许 $10^{-9}$ 量级浮点差）。
+- **无偏方差与仿射不变名次**：无偏样本方差 $\hat\sigma^2_{\text{unb}}=M_2/(n-1)$（`variance_unbiased`）。对记录做整体平移 $x'=x+b$ 方差不变；等比放大 $x'=a x$ 后 $\hat\sigma^2(x')=a^2\hat\sigma^2(x)$；z 标准化在 $a>0$ 下逐值不变，按方差（或 z）得到的岩道名次不得漂移。
+- **安全分校准**：有风数据的岩道加分项 $\Delta s=-w_{\text{wind}}\cdot \dfrac{\text{peak}_{\text{m/s}}}{H_{\text{ref}}}$（默认 $w_{\text{wind}}=0.35$，$H_{\text{ref}}=15$ m/s），并入 M3 `raw_safety_score`；无任何风报的岩道 $\Delta s=0$ 且不触发风控。
+- **严收门限与系统冷启容差**：严格阵风门限 $B=15$ m/s，$\text{peak}\ge B$ 初判 `WIND_GUST_CLOSED`。系统按岩道自身攀登史与仰角决定容差（调用方不可直接指定）：
+  $$c=\operatorname{clamp}(1-\text{climb\_count}/C_{\text{ref}},0,1),\quad
+  T=T_{\max}\,c\,\big(1-\beta+\beta\,o\big),\quad
+  B_{\text{eff}}=\min(C_{\text{ceil}},\,B+T)$$
+  默认 $C_{\text{ref}}=12,\ T_{\max}=4.0$ m/s, $\beta=0.6$，$o=\text{overhang\_ratio}$，硬顶 $C_{\text{ceil}}=25$ m/s 不可被容差越过。当 $B\le\text{peak}<B_{\text{eff}}$ 且 $T>0$ 时改判 `ALLOW:WIND_COLD_START_TOLERATED` 并附凭据；$\text{peak}\ge B_{\text{eff}}$ 仍 `BLOCK`。
+- **可核对凭据**：每岩道生成含输入、统计、冷启决策与 `record_hash` 的决策记录；整包 canonical JSON 的 SHA-256 为 `bundle_hash`（`evidence_id=GUST-EVID-<hash12>`），支持 `verify_evidence_document` 重算记录/整包哈希并检测篡改；pipeline 把 `evidence_bundle_hash` 写入台账条目 metadata，随 SHA-256 哈希链一并受保护；导出使用临时文件 + `fsync` + `os.replace` 原子落盘。
+- **万条观测性能/内存契约**：`process_rockwall_observations` 单趟完成归一、Welford 与档位计数，累加器为 `__slots__` 标量状态（约 80 字节，与 n 无关），不保留观测记录；`bench` 对拍物化多趟基线，要求中位提速 $\ge 1.30$（耗时压低至少三成）且结果一致，并以 `tracemalloc` 与 $n\in\{100,10^4,10^5\}$ 状态字节佐证 O(1) 额外内存。
+
+### 2.7 阵风上报数据契约（`wind_reports` / `wind_batches`）
+- 平铺流：`wind_reports: [ {route_id?|sector_name?, wind_speed, wind_unit?, observed_utc?, batch_id?} ]`；也接受 `wind_speed_ms`/`wind_gust_ms` 等规范字段名。
+- 分批到达：`wind_batches: [ [report, ...], ... ]`，每个内层数组为一个到达批；`route_id` 定向到单条岩道，仅给 `sector_name` 时作用于该分区全部已接纳岩道，两者皆无则作用于全量。
+- 岩道内嵌：候选对象可直接带 `wind_speed`+`wind_unit`（或 `wind_speed_ms`）与 `climb_count`（别名 `ascents`/`ascent_count`/`route_climbs`/`historical_climbs` 等）。
+
 ## 3. 错误码与 HTTP 状态码
 
 | 错误码 | HTTP | 含义 |
@@ -68,8 +88,15 @@ $$\text{LSE}(u) = u_{\max} + \ln \sum_{j=1}^m \exp(u_j - u_{\max}), \quad p_i = 
 - `GET /healthz`：返回服务状态、当前生效策略版本号、`config_hash` 与存储模式（`sqlite_wal` / `memory_fallback`）。
 - `GET /routes`：返回所有已注册端点及方法说明。
 - `GET /api/policy/active`：查询当前激活策略详情及版本历史。
-- `POST /api/rank/dispatch`：执行端到端精排、岩质打散、避雷窗过滤与哈希链记账。
+- `POST /api/rank/dispatch`：执行端到端精排、岩质打散、避雷窗过滤与哈希链记账；请求体可额外携带 `wind_reports` / `wind_batches`（单位可混用、分批）。
+- `POST /api/gust/calibrate`：仅执行峡谷阵风校准，返回每岩道风速档、安全分加项、冷启容差门限决策与证据包。
+- `POST /api/gust/bench`：运行万条岩壁观测单趟性能/内存对拍（`{n, rounds, seed}`）。
+- `POST /api/gust/fuzz`：运行单位/分批/仿射/冷启对抗回放；存在不变量失败时返回 HTTP 422。
+- `POST /api/gust/evidence/export`：原子导出阵风证据包 JSON（`{evidence, output_path}`）。
+- `POST /api/gust/evidence/verify`：重算证据记录与整包哈希；非法/篡改返回 HTTP 422。
 - `POST /api/policy/publish`：乐观锁发布新版本策略并广播失效缓存。
 - `POST /api/policy/rollback`：乐观锁回滚至指定历史策略版本并广播失效缓存。
 - `POST /api/ledger/export`：校验哈希链并原子导出审计台账 JSON。
 - `POST /api/eval/run`：对离线基准分片执行 `NDCG@k` / `MRR` / `ILD` / `PR-AUC` 评测。
+
+CLI 子命令：`demo`（`run` 别名）、`degraded`、`rank --input`、`gust [--input] [--selftest] [--evidence-out] [--verify-evidence] [--cases]`、`bench [--count 10000] [--rounds] [--target-speedup 1.3]`、`fuzz`（`fault-replay` 别名，`--cases/--seed`，不变量失败时退出码 1）、`policy`、`ledger`、`eval`。

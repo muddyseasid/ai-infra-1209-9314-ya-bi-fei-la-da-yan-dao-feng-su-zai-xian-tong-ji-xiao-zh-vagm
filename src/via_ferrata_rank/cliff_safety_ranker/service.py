@@ -153,8 +153,18 @@ class CliffSafetyRankerService:
         config_hash: str,
         feature_weights: Mapping[str, float] | None = None,
         active_mask: Sequence[bool] | None = None,
+        wind_score_terms: Mapping[str, float] | None = None,
+        wind_block_reasons: Mapping[str, str] | None = None,
+        wind_notice_flags: Mapping[str, Sequence[str]] | None = None,
     ) -> SafetyRankResult:
-        """Rank active candidates batch-invariantly, ignoring padded/masked rows."""
+        """Rank active candidates batch-invariantly, ignoring padded/masked rows.
+
+        Canyon-gust calibration overlays are per-route and batch-independent:
+        ``wind_score_terms`` is added to the raw safety score,
+        ``wind_block_reasons`` moves a route into the blocked bucket with the
+        given flag, and ``wind_notice_flags`` (e.g. cold-start tolerance) are
+        attached to ranked routes.
+        """
         spec, cache_hit = self._compile_spec(config_hash, policy, feature_weights)
         if active_mask is not None and len(active_mask) != len(candidates):
             raise ValueError("active_mask length must match candidates length")
@@ -165,7 +175,31 @@ class CliffSafetyRankerService:
                 continue
             norm = normalized_map[cand.route_id]
             raw_score, blocked, flags = self.score_single_route(cand, norm, spec)
-            scored_entries.append((cand, raw_score, blocked, flags))
+
+            # Canyon gust safety calibration: canonical m/s severity term,
+            # identical regardless of the reporting unit or arrival batch.
+            wind_term = 0.0
+            if wind_score_terms is not None:
+                wind_term = float(wind_score_terms.get(cand.route_id, 0.0) or 0.0)
+                raw_score = raw_score + wind_term
+
+            route_flags: list[str] = list(flags)
+            if wind_notice_flags is not None:
+                for notice in wind_notice_flags.get(cand.route_id, ()):  # type: ignore[arg-type]
+                    if notice not in route_flags:
+                        route_flags.append(str(notice))
+
+            wind_reason = (
+                str(wind_block_reasons[cand.route_id])
+                if wind_block_reasons is not None and cand.route_id in wind_block_reasons
+                else None
+            )
+            if wind_reason is not None:
+                blocked = True
+                if wind_reason not in route_flags:
+                    route_flags.append(wind_reason)
+
+            scored_entries.append((cand, raw_score, blocked, tuple(route_flags)))
 
         eligible = [entry for entry in scored_entries if not entry[2]]
         blocked_entries = [entry for entry in scored_entries if entry[2]]

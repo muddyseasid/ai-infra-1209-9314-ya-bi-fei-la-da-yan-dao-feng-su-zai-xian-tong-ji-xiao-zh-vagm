@@ -8,6 +8,21 @@
   "storm_safe_radius_km": 12.0,
   "max_consecutive_rocktype": 1,
   "sliding_window_size": 3,
+  "wind_calibration": {
+    "enabled": true,
+    "canonical_unit": "m/s",
+    "tier_thresholds_ms": [5.0, 10.0, 15.0, 20.0, 25.0],
+    "score_weight": 0.35,
+    "severity_reference_ms": 15.0,
+    "block_threshold_ms": 15.0,
+    "hard_ceiling_ms": 25.0,
+    "cold_start": {
+      "enabled": true,
+      "climb_ref": 12,
+      "max_tolerance_ms": 4.0,
+      "overhang_boost": 0.6
+    }
+  },
   "rocktype_quotas": {
     "limestone": {"weight": "0.40", "min_quota": 1, "max_quota": 6},
     "granite": {"weight": "0.35", "min_quota": 1, "max_quota": 6},

@@ -13,13 +13,18 @@ from typing import Any
 from .cliff_rank_log import ChainTamperError
 from .climber_ctx_prep import ClimberValidationError
 from .ferrata_policy_vault import StalePolicyVersionError
-from .pipeline import ViaFerrataPipeline
+from .pipeline import ViaFerrataPipeline, extract_wind_payload
 
 ROUTES_SPEC: list[dict[str, str]] = [
     {"method": "GET", "path": "/healthz", "summary": "Liveness, policy version, config_hash, and storage mode"},
     {"method": "GET", "path": "/routes", "summary": "Registered HTTP API route inventory"},
     {"method": "GET", "path": "/api/policy/active", "summary": "Active rock-type and storm-window policy snapshot"},
-    {"method": "POST", "path": "/api/rank/dispatch", "summary": "Fine-rank, rock-type scatter, and storm-window rerank"},
+    {"method": "POST", "path": "/api/rank/dispatch", "summary": "Fine-rank, rock-type scatter, gust calibration, and storm-window rerank"},
+    {"method": "POST", "path": "/api/gust/calibrate", "summary": "Unit-safe canyon gust tiers, cold-start tolerance, and evidence bundle"},
+    {"method": "POST", "path": "/api/gust/bench", "summary": "Benchmark 10k rock-wall observation single-pass kernel vs baseline"},
+    {"method": "POST", "path": "/api/gust/fuzz", "summary": "Adversarial unit/batch/affine equivalence fault-replay"},
+    {"method": "POST", "path": "/api/gust/evidence/export", "summary": "Atomically export a gust evidence bundle JSON"},
+    {"method": "POST", "path": "/api/gust/evidence/verify", "summary": "Verify gust evidence record and bundle hashes"},
     {"method": "POST", "path": "/api/policy/publish", "summary": "Optimistic-locked policy publish with cache invalidation"},
     {"method": "POST", "path": "/api/policy/rollback", "summary": "Optimistic-locked policy rollback with cache invalidation"},
     {"method": "POST", "path": "/api/ledger/export", "summary": "Verify hash-chain ledger and export atomic JSON"},
@@ -103,8 +108,60 @@ class FerrataRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/rank/dispatch":
                 if "climber" not in body or "candidates" not in body:
                     raise ClimberValidationError("INVALID_PARAMETERS", "Both 'climber' and 'candidates' are required")
-                result = pipeline.dispatch_ranking(body["climber"], body["candidates"])
+                result = pipeline.dispatch_ranking(
+                    body["climber"],
+                    body["candidates"],
+                    **extract_wind_payload(body),
+                )
                 self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/api/gust/calibrate":
+                policy_override = body.get("policy")
+                result = pipeline.calibrate_gust(
+                    body,
+                    policy=policy_override if isinstance(policy_override, dict) else None,
+                )
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/api/gust/bench":
+                result = pipeline.run_gust_benchmark(
+                    n=int(body.get("n", 10_000)),
+                    rounds=int(body.get("rounds", 5)),
+                    seed=int(body.get("seed", 20261208)),
+                )
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/api/gust/fuzz":
+                result = pipeline.run_gust_fuzz(
+                    cases=int(body.get("cases", 2000)),
+                    seed=int(body.get("seed", 20261208)),
+                )
+                status = HTTPStatus.OK if result.get("all_passed") else HTTPStatus.UNPROCESSABLE_ENTITY
+                self._send_json(status, result)
+                return
+
+            if path == "/api/gust/evidence/export":
+                evidence = body.get("evidence")
+                if not isinstance(evidence, dict):
+                    raise ValueError("'evidence' object is required")
+                default_export = os.path.join(tempfile.gettempdir(), "canyon_gust_evidence.json")
+                target_path = str(body.get("output_path") or default_export)
+                receipt = pipeline.export_gust_evidence(evidence, target_path)
+                self._send_json(HTTPStatus.OK, receipt)
+                return
+
+            if path == "/api/gust/evidence/verify":
+                evidence = body.get("evidence")
+                if not isinstance(evidence, dict):
+                    raise ValueError("'evidence' object is required")
+                verification = pipeline.verify_gust_evidence(evidence)
+                self._send_json(
+                    HTTPStatus.OK if verification.get("valid") else HTTPStatus.UNPROCESSABLE_ENTITY,
+                    verification,
+                )
                 return
 
             if path == "/api/policy/publish":

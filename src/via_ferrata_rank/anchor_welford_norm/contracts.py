@@ -24,6 +24,10 @@ class FeatureDistribution:
     variance: float
     std: float
     zero_variance: bool
+    # Bessel-corrected unbiased sample variance / std (M2/(n-1)); kept
+    # additive so the SPEC-pinned population variance (M2/n) is unchanged.
+    variance_unbiased: float = 0.0
+    std_unbiased: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -32,6 +36,8 @@ class FeatureDistribution:
             "mean": self.mean,
             "variance": self.variance,
             "std": self.std,
+            "variance_unbiased": self.variance_unbiased,
+            "std_unbiased": self.std_unbiased,
             "zero_variance": self.zero_variance,
         }
 
