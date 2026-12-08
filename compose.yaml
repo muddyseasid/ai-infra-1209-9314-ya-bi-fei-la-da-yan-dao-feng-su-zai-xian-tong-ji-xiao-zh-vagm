@@ -1,0 +1,22 @@
+services:
+  via-ferrata-rank:
+    build: .
+    container_name: via-ferrata-rank
+    ports:
+      - "23314:8000"
+    environment:
+      - FERRATA_VAULT_DB=/tmp/via_ferrata_vault.sqlite
+      - FERRATA_POLICY_FILE=/app/configs/ferrata_policy.json
+      - FERRATA_SEED_FILE=/app/configs/ferrata_seed.json
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

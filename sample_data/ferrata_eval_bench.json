@@ -1,0 +1,43 @@
+{
+  "k": 5,
+  "slices": [
+    {
+      "slice_id": "SLICE-DOLOMITE-K3",
+      "ranked_items": [
+        {"route_id": "VF-LIM-101", "rock_type": "limestone", "grade": "K3", "relevance": 3, "pred_score": 0.94},
+        {"route_id": "VF-GRA-201", "rock_type": "granite", "grade": "K4", "relevance": 2, "pred_score": 0.88},
+        {"route_id": "VF-SAN-301", "rock_type": "sandstone", "grade": "K2", "relevance": 1, "pred_score": 0.72},
+        {"route_id": "VF-LIM-102", "rock_type": "limestone", "grade": "K4", "relevance": 0, "pred_score": 0.51},
+        {"route_id": "VF-GRA-202", "rock_type": "granite", "grade": "K3", "relevance": 2, "pred_score": 0.45}
+      ],
+      "total_relevant_in_pool": 4
+    },
+    {
+      "slice_id": "SLICE-GRANITE-K4",
+      "ranked_items": [
+        {"route_id": "VF-GRA-201", "rock_type": "granite", "grade": "K4", "relevance": 3, "pred_score": 0.92},
+        {"route_id": "VF-SAN-302", "rock_type": "sandstone", "grade": "K4", "relevance": 2, "pred_score": 0.81},
+        {"route_id": "VF-LIM-104", "rock_type": "limestone", "grade": "K3", "relevance": 1, "pred_score": 0.67},
+        {"route_id": "VF-GRA-203", "rock_type": "granite", "grade": "K2", "relevance": 0, "pred_score": 0.32}
+      ],
+      "total_relevant_in_pool": 3
+    },
+    {
+      "slice_id": "SLICE-EMPTY-RELEVANT",
+      "ranked_items": [
+        {"route_id": "VF-LIM-901", "rock_type": "limestone", "grade": "K5", "relevance": 0, "pred_score": 0.60},
+        {"route_id": "VF-GRA-902", "rock_type": "granite", "grade": "K6", "relevance": 0, "pred_score": 0.42}
+      ],
+      "total_relevant_in_pool": 0
+    },
+    {
+      "slice_id": "SLICE-ALL-NEGATIVE",
+      "ranked_items": [
+        {"route_id": "VF-SAN-991", "rock_type": "sandstone", "grade": "K5", "relevance": 0, "pred_score": 0.15},
+        {"route_id": "VF-LIM-992", "rock_type": "limestone", "grade": "K6", "relevance": 0, "pred_score": 0.09}
+      ],
+      "total_relevant_in_pool": 0,
+      "all_negative": true
+    }
+  ]
+}

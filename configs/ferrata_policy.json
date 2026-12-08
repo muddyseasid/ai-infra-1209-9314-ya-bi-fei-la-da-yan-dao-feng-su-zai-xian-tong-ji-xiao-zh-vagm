@@ -1,0 +1,41 @@
+{
+  "policy_version": 1,
+  "policy_tag": "dolomite-summer-v1",
+  "temperature": 1.35,
+  "min_anchor_pullout_kn": 15.0,
+  "overgrade_penalty": 4.25,
+  "freshness_half_life_min": 45.0,
+  "storm_safe_radius_km": 12.0,
+  "max_consecutive_rocktype": 1,
+  "sliding_window_size": 3,
+  "rocktype_quotas": {
+    "limestone": {"weight": "0.40", "min_quota": 1, "max_quota": 6},
+    "granite": {"weight": "0.35", "min_quota": 1, "max_quota": 6},
+    "sandstone": {"weight": "0.25", "min_quota": 1, "max_quota": 5}
+  },
+  "baseline_feature_stats": {
+    "anchor_pullout_kn": {"mean": 24.5, "std": 4.2},
+    "vertical_exposure_m": {"mean": 185.0, "std": 72.0},
+    "cable_tension_kn": {"mean": 11.2, "std": 2.1},
+    "overhang_ratio": {"mean": 0.24, "std": 0.14},
+    "step_spacing_cm": {"mean": 34.0, "std": 5.5}
+  },
+  "lightning_windows": [
+    {
+      "window_id": "STORM-PM-WEST-01",
+      "sector": "west_ridge",
+      "start_utc": "2026-07-18T12:30:00Z",
+      "end_utc": "2026-07-18T14:30:00Z",
+      "peak_flash_rate_per_min": 14,
+      "alert_level": "RED"
+    },
+    {
+      "window_id": "STORM-PM-EAST-02",
+      "sector": "east_buttress",
+      "start_utc": "2026-07-18T14:00:00Z",
+      "end_utc": "2026-07-18T15:30:00Z",
+      "peak_flash_rate_per_min": 9,
+      "alert_level": "ORANGE"
+    }
+  ]
+}

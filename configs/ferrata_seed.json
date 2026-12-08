@@ -1,0 +1,22 @@
+{
+  "default_climber": {
+    "climber_id": "GUIDE-ALP-07",
+    "max_grade": "K4",
+    "weight_kg": 76.0,
+    "lanyard_class": "standard_40_120",
+    "query_utc": "2026-07-18T11:15:00Z",
+    "top_k": 7
+  },
+  "sector_defaults": {
+    "west_ridge": {"elevation_m": 2460, "station_id": "AWS-WR-01"},
+    "east_buttress": {"elevation_m": 2210, "station_id": "AWS-EB-04"},
+    "north_pillar": {"elevation_m": 2680, "station_id": "AWS-NP-02"}
+  },
+  "feature_weights": {
+    "anchor_pullout_kn": 1.15,
+    "vertical_exposure_m": 0.45,
+    "cable_tension_kn": 0.65,
+    "overhang_ratio": -0.55,
+    "step_spacing_cm": -0.30
+  }
+}
